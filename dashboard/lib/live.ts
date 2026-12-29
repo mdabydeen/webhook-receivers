@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { EventsPage, Initial, Problem, ReceiverEvent } from './types';
+import { type Feed, withNewest, withOlder } from './feed';
+import type { EventsPage, Initial, Problem } from './types';
 
 const POLL_MS = 5000;
 const PAGE_SIZE = 50;
@@ -57,20 +58,7 @@ export function useLive<T>(path: string, initial: Initial<T>, paused: boolean) {
   return state;
 }
 
-interface Feed {
-  field: string;
-  events: ReceiverEvent[];
-  exhausted: boolean;
-  ready: boolean;
-}
-
 const feedQuery = (field: string, extra = '') => `events?limit=${PAGE_SIZE}${field ? `&field=${encodeURIComponent(field)}` : ''}${extra}`;
-
-function merge(current: ReceiverEvent[], incoming: ReceiverEvent[]): ReceiverEvent[] {
-  const bySeq = new Map(current.map((event) => [event.seq, event]));
-  for (const event of incoming) bySeq.set(event.seq, event);
-  return [...bySeq.values()].sort((a, b) => b.seq - a.seq);
-}
 
 export function useEventFeed(field: string, initial: Initial<EventsPage>, paused: boolean) {
   const [feed, setFeed] = useState<Feed>({
@@ -95,13 +83,7 @@ export function useEventFeed(field: string, initial: Initial<EventsPage>, paused
       return;
     }
     setProblem(null);
-    setFeed((previous) => {
-      if (previous.field !== field) return previous;
-      const events = merge(previous.events, result.data.events);
-      const oldest = events.at(-1)?.seq;
-      const exhausted = !previous.ready ? result.data.nextBefore === null : result.data.nextBefore !== null && result.data.nextBefore === oldest ? false : previous.exhausted;
-      return { field, events, exhausted, ready: true };
-    });
+    setFeed((previous) => (previous.field !== field ? previous : withNewest(previous, result.data)));
   }, [field]);
 
   useEffect(() => {
@@ -127,7 +109,7 @@ export function useEventFeed(field: string, initial: Initial<EventsPage>, paused
       return;
     }
     setProblem(null);
-    setFeed((previous) => (previous.field !== field ? previous : { ...previous, events: merge(previous.events, result.data.events), exhausted: result.data.nextBefore === null }));
+    setFeed((previous) => (previous.field !== field ? previous : withOlder(previous, result.data, oldest)));
   }, [field, oldest]);
 
   return { events: view.events, ready: view.ready, exhausted: view.exhausted, loadingMore, problem, loadMore };
